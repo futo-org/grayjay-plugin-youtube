@@ -8,7 +8,7 @@
 	"repositoryUrl": "https://gitlab.futo.org/videostreaming/plugins/youtube",
 	"scriptUrl": "./YoutubeScript.js",
 
-	"version": 375,
+	"version": 376,
 	"iconUrl": "./youtube.png",
 	"id": "35ae969a-a7db-11ed-afa1-0242ac120003",
 
@@ -26,6 +26,8 @@
 		"youtube.com",
 		"m.youtube.com",
 		"www.youtube.com",
+		"accounts.google.com",
+		"accounts.youtube.com",
 		"youtu.be",
 		"www.youtu.be",
 		"m.youtu.be",
@@ -421,6 +423,45 @@
 	},
 
 	"authentication": {
+		"cookieRefresh": {
+			".youtube.com": {
+				"identityCookies": [
+					"SID",
+					"SAPISID",
+					"__Secure-1PSID",
+					"__Secure-3PSID"
+				],
+				"cookies": [
+					"__Secure-1PSIDTS",
+					"__Secure-3PSIDTS",
+					"SIDCC",
+					"__Secure-1PSIDCC",
+					"__Secure-3PSIDCC"
+				]
+			},
+			".google.com": {
+				"identityCookies": [
+					"__Secure-3PSID"
+				],
+				"cookies": [
+					"SIDCC",
+					"__Secure-1PSIDCC",
+					"__Secure-3PSIDCC"
+				]
+			},
+			"accounts.google.com": {
+				"identityCookies": [
+					"__Host-3PLSID"
+				],
+				"cookies": [
+					"LSID",
+					"__Host-1PLSID",
+					"__Host-GAPS",
+					"ACCOUNT_CHOOSER",
+					"SMSV"
+				]
+			}
+		},
 		"userAgent": "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.6099.230 Mobile Safari/537.36",
 		"completionUrl": "https://m.youtube.com/youtubei/v1/guide?*",
 		"loginUrl": "https://accounts.google.com/ServiceLogin?service=youtube&uilel=3&passive=true&continue=https%3A%2F%2Fwww.youtube.com%2Fsignin%3Faction_handle_signin%3Dtrue%26app%3Ddesktop%26hl%3Den%26next%3Dhttps%253A%252F%252Fwww.youtube.com%252Fchannel_switcher&hl=en&ec=65620",

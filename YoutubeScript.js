@@ -579,6 +579,54 @@ source.saveState = () => {
     });
 };
 
+source.renewAuthentication = function() {
+    const preparationUrl = "https://accounts.youtube.com/RotateCookiesPage?origin=https://www.youtube.com&yt_pid=1";
+    const preparation = http.GET(preparationUrl, {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
+        "Referer": "https://www.youtube.com/",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+        "Sec-Fetch-Site": "same-site",
+        "Sec-Fetch-Mode": "navigate",
+        "Sec-Fetch-Dest": "iframe"
+    }, true, false, {authHeaders:false});
+    if (preparation.code === 401) {
+        return http.renewAuth({
+            url: "https://accounts.google.com/ServiceLogin?ltmpl=mobile&service=youtube&uilel=3&passive=true&continue=https%3A%2F%2Fm.youtube.com%2Fsignin%3Faction_handle_signin%3Dtrue%26app%3Dm%26hl%3Den%26next%3D%252Fsignin_passive%26feature%3Dmobile_passive%26noapp%3D1&hl=en",
+            method: "GET",
+            authHeaders: false,
+            followRedirects: true,
+            requireCookieChanges: [{domain: ".youtube.com", name: "__Secure-1PSIDTS"}],
+            headers: {
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
+                "Referer": "https://www.youtube.com/",
+                "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                "Accept-Language": "en-US,en;q=0.9"
+            }
+        });
+    }
+    if (preparation.code !== 200)
+        return false;
+
+    const values = [...preparation.body.matchAll(/\binit\(\s*(["'])(-?\d{1,32})\1\s*,/g)];
+    if (values.length !== 1)
+        return false;
+
+    return http.renewAuth({url:"https://accounts.youtube.com/RotateCookies", method:"POST", authHeaders:false,
+        requireCookieChanges: [{domain: ".youtube.com", name: "__Secure-1PSIDTS"}],
+        body: JSON.stringify([null, values[0][2], 1]), headers: {
+        "Origin": "https://accounts.youtube.com",
+        "Content-Type": "application/json",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
+        "Referer": "https://accounts.youtube.com/RotateCookiesPage?origin=https://www.youtube.com&yt_pid=1",
+        "Sec-Fetch-Site": "same-origin",
+        "Sec-Fetch-Mode": "same-origin",
+        "Sec-Fetch-Dest": "empty",
+        "Accept": "*/*",
+        "Accept-Language": "en-US,en;q=0.9"
+    }});
+};
+
 source.homeInitialData = undefined;
 
 //Home
@@ -1162,7 +1210,11 @@ class YTSessionClient {
 			if(!!_settings?.allowLoginFallback && bridge.isLoggedIn()) {
 				context = this.clientConfigAuth;
 				bridge.toast("Using login fallback to resolve:\n" + playerData?.playabilityStatus?.reason);
-				const newPlayerData = getControversialPlayerData(videoId, context.sts, true, potToUse);
+				let newPlayerData = getControversialPlayerData(videoId, context.sts, true, potToUse);
+				if ((newPlayerData.playabilityStatus?.status == "LOGIN_REQUIRED" || newPlayerData.playabilityStatus?.status == "CONTENT_CHECK_REQUIRED") &&
+					canUse("AuthRenewal") && typeof bridge.renewAuth === "function" && bridge.renewAuth()) {
+					newPlayerData = getPlayerData(videoId, context.sts, true, undefined, potToUse, true);
+				}
 				if (newPlayerData.playabilityStatus?.status == "LOGIN_REQUIRED" || newPlayerData.playabilityStatus?.status == "CONTENT_CHECK_REQUIRED")
 					throw new ScriptLoginRequiredException("Login required (fallback)\nReason: " + newPlayerData?.playabilityStatus?.reason);
 
