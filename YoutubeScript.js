@@ -437,7 +437,7 @@ function testOutdatedVersion(showToast) {
 		bridge.toast("Grayjay update required for proper Youtube functioning");
 }
 
-source.enable = (conf, settings, saveStateStr) => withAuthenticationRenewal(() => {
+source.enable = (conf, settings, saveStateStr) => {
 	config = conf ?? {};
 	_settings = settings ?? {};
 
@@ -529,7 +529,6 @@ source.enable = (conf, settings, saveStateStr) => withAuthenticationRenewal(() =
 		if (!batchResp[0].isOk)
 			throw new ScriptException("Failed to request context enable !batchResp[0].isOk");
 
-        if(isLoggedIn && batchResp[1].code === 401) throw new ScriptLoginRequiredException("YouTube initialization authentication expired");
         if(isLoggedIn && !batchResp[1].isOk) throw new ScriptException("Failed to request context enable isLoggedIn && !batchResp[1].isOk");
 
 		
@@ -538,8 +537,6 @@ source.enable = (conf, settings, saveStateStr) => withAuthenticationRenewal(() =
         if(isLoggedIn) {
             log("Logged in, fetching auth context");
             _clientContextAuth = getClientConfig(batchResp[1].body, true)//requestClientConfig(USE_MOBILE_PAGES, true);
-            if(_clientContextAuth.LOGGED_IN === false)
-                throw new ScriptLoginRequiredException("YouTube initialization is signed out");
 
             _prefetchHomeAuth = getInitialData(batchResp[1].body, true);
         }
@@ -573,7 +570,7 @@ source.enable = (conf, settings, saveStateStr) => withAuthenticationRenewal(() =
 	getJSDOM();
 
 	return _clientContextAuth;
-}, bridge.isLoggedIn());
+};
 
 source.saveState = () => {
     return JSON.stringify({
@@ -630,48 +627,17 @@ source.renewAuthentication = function() {
     }});
 };
 
-let authenticationRecoveryActive = false;
-function isSignedOutResponse(data) {
-    return data?.responseContext?.mainAppWebResponseContext?.loggedOut === true ||
-        data?.error?.code === 401 || data?.error?.status === "UNAUTHENTICATED";
-}
-function withAuthenticationRenewal(read, useAuth) {
-    const checkedRead = () => {
-        const result = read();
-        if(useAuth && bridge.isLoggedIn() && isSignedOutResponse(result))
-            throw new ScriptLoginRequiredException("YouTube returned a signed-out response");
-        return result;
-    };
-    if(!useAuth || !bridge.isLoggedIn() || authenticationRecoveryActive)
-        return checkedRead();
-    authenticationRecoveryActive = true;
-    try {
-        try {
-            return checkedRead();
-        }
-        catch(ex) {
-            if(!(ex instanceof ScriptLoginRequiredException) || !canUse("AuthRenewal") ||
-                typeof source.renewAuthentication !== "function" || typeof bridge.renewAuth !== "function" || !bridge.renewAuth())
-                throw ex;
-            return checkedRead();
-        }
-    }
-    finally { authenticationRecoveryActive = false; }
-}
-
 source.homeInitialData = undefined;
 
 //Home
-source.getHome = (initialDataOverride, customHtml) => withAuthenticationRenewal(() => {
+source.getHome = (initialDataOverride, customHtml) => {
     let initialData = null;
     if(!_prefetchHomeUsed && _prefetchHomeAuth != null) {
         log("Using pre-fetched Home Page")
         initialData = _prefetchHomeAuth;
         _prefetchHomeUsed = true;
-        if(bridge.isLoggedIn() && (_clientContextAuth?.LOGGED_IN === false || isSignedOutResponse(initialData)))
-            initialData = null;
     }
-    if(!initialData) {
+    else {
 		const useAuth = bridge.isLoggedIn();
 		initialData = useBrowseApi() ? browseFeed("FEwhat_to_watch", useAuth) : null;
 		if(!initialData)
@@ -682,9 +648,6 @@ source.getHome = (initialDataOverride, customHtml) => withAuthenticationRenewal(
 		initialDataOverride = source.homeInitialData;
 	if(initialDataOverride && initialDataOverride.responseContext)
 		initialData = initialDataOverride;
-
-	if(bridge.isLoggedIn() && isSignedOutResponse(initialData))
-		throw new ScriptLoginRequiredException("YouTube Home is signed out");
 
 	let tabs = [];
 	try {
@@ -715,16 +678,7 @@ source.getHome = (initialDataOverride, customHtml) => withAuthenticationRenewal(
 		}
 	}
     else if(_settings?.fallback_home_trending) {
-        if(_settings?.useHarborHomeFallback !== false) {
-            try {
-                const community = getHarborHome();
-                if(community.results.length) {
-                    bridge.toast("YouTube Home is empty. Showing videos discussed on Harbor.");
-                    return community;
-                }
-            } catch(ex) { log("Harbor Home fallback unavailable"); }
-        }
-		log("No results, fallback to YouTube.");
+		log("No results, fallback to trending.");
 		try {
 			return source.getTrending();
 		}
@@ -740,211 +694,41 @@ source.getHome = (initialDataOverride, customHtml) => withAuthenticationRenewal(
 		return new VideoPager([], false);
 	}
 
-}, bridge.isLoggedIn());
+};
 
-source.getPolycentricTrending = () => getHarborHome();
+//Just a test..
+source.getPolycentricTrending = () =>{
+	const resp = http.GET("");
 
-const HARBOR_HOME_URL = "https://srv.harbor.social/polycentric.v2.FeedsService/GetAttributedToFeed";
-let harborHomeCache = null;
-let harborHomeRetryAfter = 0;
-let youtubeCategoryHomeCache = null;
-const homeVideoMetadata = new Map();
-function readProtoFields(bytes) {
-    const fields = {};
-    let offset = 0;
-    const varint = () => {
-        let value = 0;
-        for(let shift = 0; shift < 70; shift += 7) {
-            if(offset >= bytes.length) throw new ScriptException("Truncated Harbor response");
-            const byte = bytes[offset++];
-            value += (byte & 127) * Math.pow(2, shift);
-            if(byte < 128) {
-                if(!Number.isSafeInteger(value)) throw new ScriptException("Invalid Harbor integer");
-                return value;
-            }
-        }
-        throw new ScriptException("Invalid Harbor integer");
-    };
-    while(offset < bytes.length) {
-        const key = varint();
-        const field = Math.floor(key / 8);
-        const wire = key % 8;
-        if(field === 0) throw new ScriptException("Invalid Harbor field");
-        let value;
-        if(wire === 0) value = varint();
-        else if(wire === 2 || wire === 1 || wire === 5) {
-            const length = wire === 2 ? varint() : wire === 1 ? 8 : 4;
-            if(length > bytes.length - offset) throw new ScriptException("Truncated Harbor field");
-            value = bytes.subarray(offset, offset + length);
-            offset += length;
-        }
-        else throw new ScriptException("Unsupported Harbor field");
-        (fields[field] ??= []).push(value);
-    }
-    return fields;
-}
-function readHarborFeed(body) {
-    const bytes = new Uint8Array(body);
-    if(bytes.length > 2 * 1024 * 1024) throw new ScriptException("Harbor response is too large");
-    let message = null;
-    for(let offset = 0; offset < bytes.length;) {
-        if(bytes.length - offset < 5) throw new ScriptException("Truncated Harbor frame");
-        const flags = bytes[offset];
-        const length = new DataView(bytes.buffer, bytes.byteOffset + offset + 1, 4).getUint32(0);
-        offset += 5;
-        if(length > bytes.length - offset) throw new ScriptException("Truncated Harbor frame");
-        const payload = bytes.subarray(offset, offset + length);
-        offset += length;
-        if(flags === 0 && message === null) message = readProtoFields(payload);
-        else if(flags === 128) {
-            const status = new TextDecoder().decode(payload).match(/(?:^|\r?\n)grpc-status:\s*(\d+)/i);
-            if(!status || status[1] !== "0") throw new ScriptException("Harbor feed is unavailable");
-        }
-        else throw new ScriptException("Unsupported Harbor frame");
-    }
-    if(message === null) throw new ScriptException("Harbor feed is unavailable");
-    return (message[1] ?? []).map(item => {
-        const fields = readProtoFields(item);
-        const attribution = readProtoFields(fields[1]?.[0] ?? new Uint8Array());
-        const link = readProtoFields(attribution[1]?.[0] ?? new Uint8Array());
-        const text = field => new TextDecoder().decode(link[field]?.[0] ?? new Uint8Array());
-        return {url: text(4), title: text(1), image: text(3), comments: fields[2]?.[0] ?? 0};
-    });
-}
-function homeVideoId(url) {
-    if(typeof url !== "string") return null;
-    const match = url.match(/^https?:\/\/([^\/?#]+)([^#]*)/i);
-    if(!match) return null;
-    const host = match[1].toLowerCase();
-    let id;
-    if(host === "youtu.be" || host === "www.youtu.be") id = match[2].match(/^\/([\w-]{11})(?:[?\/]|$)/)?.[1];
-    else if(["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"].includes(host))
-        id = match[2].match(/^\/(?:shorts|live|embed)\/([\w-]{11})(?:[?\/]|$)/)?.[1] ??
-            (match[2].startsWith("/watch?") ? match[2].match(/[?&]v=([\w-]{11})(?:[&]|$)/)?.[1] : null);
-    return id ?? null;
-}
-function uniqueHomeVideos(rows) {
-    const seen = new Set();
-    return rows.filter(row => {
-        const id = homeVideoId(row.url);
-        if(!id || seen.has(id)) return false;
-        seen.add(id);
-        row.id = id;
-        row.url = URL_BASE + "/watch?v=" + id;
-        return true;
-    });
-}
-function fetchHarborHomeRows() {
-    const fetch = sort => {
-        const message = new Uint8Array([18, 2, 8, 50, 24, sort]);
-        const frame = new Uint8Array(message.length + 5);
-        new DataView(frame.buffer).setUint32(1, message.length);
-        frame.set(message, 5);
-        const response = http.POST(HARBOR_HOME_URL, frame, {
-            "Content-Type": "application/grpc-web+proto", "X-Grpc-Web": "1",
-            "Origin": "https://harbor.social", "User-Agent": USER_AGENT_WINDOWS
-        }, false, true);
-        if(!response.isOk) throw new ScriptException("Harbor feed failed [" + response.code + "]");
-        return readHarborFeed(response.body);
-    };
-    try { return uniqueHomeVideos(fetch(1)); }
-    catch(ex) {
-        log("Harbor Top feed unavailable; trying recent discussions");
-        return uniqueHomeVideos(fetch(2).sort((a, b) => b.comments - a.comments));
-    }
-}
-function makeHomeVideoPage(rows) {
-    const pending = rows.filter(row => !homeVideoMetadata.has(row.id) || homeVideoMetadata.get(row.id).expires <= Date.now());
-    if(pending.length) {
-        let batch = http.batch();
-        for(const row of pending)
-            batch = batch.GET(URL_BASE + "/oembed?url=" + encodeURIComponent(row.url) + "&format=json", {}, false);
-        const responses = batch.execute();
-        for(let i = 0; i < pending.length; i++) {
-            const response = responses[i];
-            let metadata = null;
-            if(response?.isOk) {
-                try {
-                    const data = JSON.parse(response.body);
-                    if(typeof data.title === "string" && typeof data.author_name === "string" &&
-                        /^https:\/\/(?:www\.)?youtube\.com\/(?:channel\/|@)/.test(data.author_url ?? "")) metadata = data;
-                } catch(ex) { }
-            }
-            homeVideoMetadata.set(pending[i].id, {metadata, expires: Date.now() + 10 * 60 * 1000});
-        }
-        if(homeVideoMetadata.size > 200) {
-            const keep = rows.map(row => [row.id, homeVideoMetadata.get(row.id)]);
-            homeVideoMetadata.clear();
-            for(const [id, metadata] of keep) homeVideoMetadata.set(id, metadata);
-        }
-    }
-    return rows.flatMap(row => {
-        const metadata = homeVideoMetadata.get(row.id)?.metadata;
-        if(!metadata) return [];
-        return [new PlatformVideo({
-            id: new PlatformID(PLATFORM, row.id, config.id), name: metadata.title, url: row.url,
-            thumbnails: new Thumbnails([new Thumbnail("https://i.ytimg.com/vi/" + row.id + "/hqdefault.jpg", 1)]),
-            author: new PlatformAuthorLink(new PlatformID(PLATFORM, extractChannelBrowseId(metadata.author_url) ?? metadata.author_url, config.id), metadata.author_name, metadata.author_url),
-            duration: -1, viewCount: -1, isLive: false
-        })];
-    });
-}
-class FallbackHomePager extends VideoPager {
-    constructor(rows, offset = 0) {
-        const end = Math.min(offset + 12, rows.length);
-        super(makeHomeVideoPage(rows.slice(offset, end)), end < rows.length);
-        this.rows = rows;
-        this.offset = end;
-    }
-    nextPage() { return new FallbackHomePager(this.rows, this.offset); }
-}
-function getHarborHome() {
-    const now = Date.now();
-    if(!harborHomeCache || now >= harborHomeCache.expires) {
-        if(now < harborHomeRetryAfter) return new VideoPager([], false);
-        try {
-            harborHomeCache = {rows: fetchHarborHomeRows(), expires: now + 10 * 60 * 1000};
-        } catch(ex) {
-            harborHomeRetryAfter = now + 60 * 1000;
-            throw ex;
-        }
-    }
-    return new FallbackHomePager(harborHomeCache.rows);
-}
-function getYouTubeCategoryHome() {
-    if(!youtubeCategoryHomeCache || Date.now() >= youtubeCategoryHomeCache.expires) {
-        const categories = [];
-        for(const category of ["gaming", "music"]) {
-            const rows = [];
-            try {
-                const data = requestInitialData(URL_BASE + "/" + category, false, false);
-                const visit = value => {
-                    if(!value || typeof value !== "object") return;
-                    const card = value.videoCardRenderer ?? value.defaultPromoPanelRenderer;
-                    const id = card?.videoId ?? card?.navigationEndpoint?.watchEndpoint?.videoId;
-                    if(typeof id === "string" && /^[\w-]{11}$/.test(id)) rows.push({url: URL_BASE + "/watch?v=" + id});
-                    for(const child of Object.values(value)) visit(child);
-                };
-                visit(data);
-            } catch(ex) { log("YouTube category feed unavailable: " + category); }
-            categories.push(rows);
-        }
-        const rows = [];
-        for(let i = 0; i < Math.max(...categories.map(items => items.length)); i++)
-            for(const items of categories) if(items[i]) rows.push(items[i]);
-        youtubeCategoryHomeCache = {rows: uniqueHomeVideos(rows), expires: Date.now() + 10 * 60 * 1000};
-    }
-    return new FallbackHomePager(youtubeCategoryHomeCache.rows);
-}
+	console.log(resp.body);
+
+	const urls = resp.body.split("\n")
+		.filter(x=>x.match(/https:\/\/www.youtube.com\/watch\?v=[0-9a-zA-Z]+/))
+		.map(x=>x.match(/https:\/\/www.youtube.com\/watch\?v=[0-9a-zA-Z]+/)[0]);
+	console.log(urls);
+	const vids = [];
+
+	for(let url of urls) {
+		try {
+			const vid = source.getContentDetails(url, false, true, false, {
+				noSources: true
+			});
+
+			vids.push(vid);
+		}catch(ex){
+			console.error("Failed to get video", ex);
+		}
+		}
+	for(let vid of vids) {
+		console.log(vid.name || vid.title);
+	}
+	return new VideoPager(vids, false);
+};
 
 const URL_TRENDING_CHANNEL = "https://www.youtube.com/channel/UCYfdidRxbB8Qhf0Nx7ioOYw;";
 	//"https://www.youtube.com/channel/UCF0pVplsI8R5kcAqgtoRqoA"; //Trending channel
 	//"https://www.youtube.com/channel/UCYfdidRxbB8Qhf0Nx7ioOYw;" //News channel
 source.getTrending = () => {
-    try {
-        const categories = getYouTubeCategoryHome();
-        if(categories.results.length) return categories;
-    } catch(ex) { log("YouTube category fallback unavailable"); }
 	const initialData = requestInitialData(URL_TRENDING_CHANNEL, false, false);
 	if(!initialData)
 	    throw new ScriptException("No channel data found for: " + url);
@@ -1338,7 +1122,7 @@ class YTSessionClient {
 		url = convertIfOtherUrl(url);
 		let urlFiltered = filterDetailUrl(url);
 		const videoId = extractVideoIDFromUrl(url);
-		let useLogin = useAuth ?? !!_settings?.authDetails;
+		let useLogin = useAuth || !!_settings?.authDetails;
 
 		if(IS_TESTING)
 			console.log("VideoID:", videoId);
@@ -1359,7 +1143,7 @@ class YTSessionClient {
 
 
 		//Request: Player data [0]
-		batch = getPlayerData(videoId, context.sts, useLogin, batch, potToUse, false, options?.reloadPlaybackContext);
+		batch = getPlayerData(videoId, context.sts, useLogin, batch, potToUse);
 
 		//Request: Initial data [1]
 		batch = getVideoDetailsInitialData(videoId, useLogin, batch); 
@@ -1425,8 +1209,6 @@ class YTSessionClient {
 		if (playerData.playabilityStatus?.status == "LOGIN_REQUIRED" || playerData.playabilityStatus?.status == "CONTENT_CHECK_REQUIRED") {
 			if(!!_settings?.allowLoginFallback && bridge.isLoggedIn()) {
 				context = this.clientConfigAuth;
-                if(!useLogin) potToUse = context.playerConfig.useVideoIdPot ?
-                    await tryGetPOTCustom(videoId, pot => pot, true) : await tryGetPOT(context.bgData, pot => pot);
 				bridge.toast("Using login fallback to resolve:\n" + playerData?.playabilityStatus?.reason);
 				let newPlayerData = getControversialPlayerData(videoId, context.sts, true, potToUse);
 				if ((newPlayerData.playabilityStatus?.status == "LOGIN_REQUIRED" || newPlayerData.playabilityStatus?.status == "CONTENT_CHECK_REQUIRED") &&
@@ -1447,10 +1229,8 @@ class YTSessionClient {
 
 		if(playerData.playabilityStatus?.status == "UNPLAYABLE" || playerData.playabilityStatus?.status == "CONTENT_CHECK_REQUIRED") {
 			const reason = (playerData?.playabilityStatus?.reason) ? ("\n" + playerData?.playabilityStatus?.reason) : "";
-			if(reason && !useLogin && bridge.isLoggedIn() && !!_settings?.allowLoginFallback) {
-				context = this.clientConfigAuth;
-                if(!useLogin) potToUse = context.playerConfig.useVideoIdPot ?
-                    await tryGetPOTCustom(videoId, pot => pot, true) : await tryGetPOT(context.bgData, pot => pot);
+			if(reason && reason.toLowerCase().indexOf("member-only content") && !useLogin && bridge.isLoggedIn() && !!_settings?.allowLoginFallback) {
+				//Login fallback for membership contentcontext = this.clientConfigAuth;
 				bridge.toast("Using login fallback to resolve:\n" + playerData?.playabilityStatus?.reason);
 				const newPlayerData = getControversialPlayerData(videoId, context.sts, true, potToUse);
 				if (newPlayerData.playabilityStatus?.status == "LOGIN_REQUIRED" || newPlayerData.playabilityStatus?.status == "UNPLAYABLE" || playerData.playabilityStatus?.status == "CONTENT_CHECK_REQUIRED")
@@ -2801,7 +2581,7 @@ function getControversialPlayerData(videoId, sts, useLogin = true, pot = undefin
 	
 	return getPlayerData(videoId, sts, useLogin, undefined, pot, true);
 }
-function getPlayerData(videoId, sts, useLogin = true, batch, pot = undefined, rco = false, reloadPlaybackContext = undefined) {
+function getPlayerData(videoId, sts, useLogin = true, batch, pot = undefined, rco = false) {
 	const context = getClientContext(useLogin);
 	const authHeaders = useLogin ? getAuthContextHeaders(true) : {};
 	authHeaders["Accept-Language"] = "en-US";
@@ -2832,7 +2612,6 @@ function getPlayerData(videoId, sts, useLogin = true, batch, pot = undefined, rc
 		} : undefined,
 		videoId: videoId
 	};
-	if(reloadPlaybackContext) body.playbackContext.reloadPlaybackContext = reloadPlaybackContext;
 	const bodyToUse = body; //overridePlayer ?? body;
 	if(overridePlayer) {
 		//bodyToUse.playbackContext.contentPlaybackContext.signatureTimestamp = overridePlayer.playbackContext.contentPlaybackContext.signatureTimestamp
@@ -7893,9 +7672,6 @@ function browseFeed(browseId, useAuth = false, useMobile = false) {
 	return (data?.contents) ? data : null;
 }
 function requestBrowse(body, useMobile = false, useAuth = false, attempt = 0, pageId = null, clientMeta = null) {
-    return withAuthenticationRenewal(() => requestBrowseInternal(body, useMobile, useAuth, attempt, pageId, clientMeta), useAuth);
-}
-function requestBrowseInternal(body, useMobile, useAuth, attempt, pageId, clientMeta) {
 	const clientContext = getClientContext(useAuth);
 	if(!clientContext || !clientContext.INNERTUBE_CONTEXT || !clientContext.INNERTUBE_API_KEY)
 		throw new ScriptException("Missing client context");
@@ -7919,16 +7695,18 @@ function requestBrowseInternal(body, useMobile, useAuth, attempt, pageId, client
 	const baseUrl = !useMobile ? URL_BROWSE : URL_BROWSE_MOBILE;
 	const url = baseUrl + "?key=" + clientContext.INNERTUBE_API_KEY + "&prettyPrint=false";
 	const resp = http.POST(url, JSON.stringify(body), headers, useAuth);
-	if(useAuth && resp.code === 401)
-		throw new ScriptLoginRequiredException("YouTube browse authentication expired");
 	if(!resp.isOk) {
 	    if((resp.code == 408 || resp.code == 500) && attempt < 1) {
-	        return requestBrowseInternal(body, useMobile, useAuth, attempt + 1, pageId, clientMeta);
+	        return requestBrowse(body, useMobile, useAuth, attempt + 1);
 	    }
 
 		log("Fail Url: " + url + "\nFail Body:\n" + JSON.stringify(body));
 
-		throw new ScriptException("Failed to browse [" + resp.code + "]");
+		if(resp.code != 500 || !bridge.isLoggedIn())
+		    throw new ScriptException("Failed to browse [" + resp.code + "]");
+		else {
+		    throw new ScriptLoginRequiredException("Failed to browse [" + resp.code + "]\nLogin might have expired, try logging in again");
+		}
 	}
 	return JSON.parse(resp.body);
 }
@@ -7986,9 +7764,6 @@ function requestPage(url, headers, useAuth = false) {
 	else throw new ScriptException("Failed to request page [" + resp.code + "]");
 }
 function requestInitialData(url, useMobile = false, useAuth = false, overrideHtml, devSubmitFailureName = undefined) {
-    return withAuthenticationRenewal(() => requestInitialDataInternal(url, useMobile, useAuth, overrideHtml, devSubmitFailureName), useAuth);
-}
-function requestInitialDataInternal(url, useMobile, useAuth, overrideHtml, devSubmitFailureName) {
 	let headers = {"Accept-Language": "en-US", "Cookie": "PREF=hl=en&gl=US" };
 	if(useMobile)
 		headers["User-Agent"] = USER_AGENT_TABLET;
@@ -7996,8 +7771,6 @@ function requestInitialDataInternal(url, useMobile, useAuth, overrideHtml, devSu
 
 	const resp = http.GET(url, headers, useAuth);
 	throwIfCaptcha(resp);
-	if(useAuth && resp.code === 401)
-		throw new ScriptLoginRequiredException("YouTube page authentication expired");
 	if(resp.isOk) {
 		let html = resp.body;
 
@@ -9832,7 +9605,7 @@ async function extractUMP_VideoDescriptorAsync(initialPlayerData, jsUrl, clientC
 	if (!await refreshPot(false) && !await refreshPot(true))
 		throw new ScriptException("Could not mint a playback attestation token. Please retry.");
 
-	const umpSource = new UMPSource({
+	const source = new UMPSource({
 		name: "UMP " + ((bestVideo.height ?? 0) ? (bestVideo.height + "p") : "audio"),
 		url: abrStreamingUrl,
 		ustreamerConfig: ustreamerConfig,
@@ -9851,24 +9624,10 @@ async function extractUMP_VideoDescriptorAsync(initialPlayerData, jsUrl, clientC
 		poToken: potState.pot
 	});
 
-    umpSource.getReloadedSource = async context => {
-        let reloadPlaybackContext;
-        if(context) {
-            const bytes = Uint8Array.from(atob(context), value => value.charCodeAt(0));
-            const fields = readProtoFields(bytes);
-            const params = readProtoFields(fields[1]?.[0] ?? new Uint8Array());
-            const token = new TextDecoder().decode(params[1]?.[0] ?? new Uint8Array());
-            if(!token) throw new ScriptException("Invalid player reload context");
-            reloadPlaybackContext = {reloadPlaybackParams: {token}};
-        }
-        const details = await source.getContentDetails(parentUrl, usedLogin, false, true, {reloadPlaybackContext});
-        return details.video?.videoSources?.find(value => value instanceof UMPSource) ?? null;
-    };
-
 	if (!isLive)
-		umpSource.getFallbackSource = () => getThumbnailVideoDescriptor(videoId, jsUrl, clientConfig, parentUrl, initialPlayerData);
+		source.getFallbackSource = () => getThumbnailVideoDescriptor(videoId, jsUrl, clientConfig, parentUrl, initialPlayerData);
 
-	return new VideoSourceDescriptor([umpSource]);
+	return new VideoSourceDescriptor([source]);
 }
 
 function extractAdaptiveFormats_VideoDescriptor_WithPOT(adaptiveSources, jsUrl, contextData, prefix, pot) {
