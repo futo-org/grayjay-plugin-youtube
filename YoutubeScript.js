@@ -749,7 +749,7 @@ let harborHomeCache = null;
 let harborHomeRetryAfter = 0;
 let youtubeCategoryHomeCache = null;
 const homeVideoMetadata = new Map();
-function readHarborFields(bytes) {
+function readProtoFields(bytes) {
     const fields = {};
     let offset = 0;
     const varint = () => {
@@ -795,7 +795,7 @@ function readHarborFeed(body) {
         if(length > bytes.length - offset) throw new ScriptException("Truncated Harbor frame");
         const payload = bytes.subarray(offset, offset + length);
         offset += length;
-        if(flags === 0 && message === null) message = readHarborFields(payload);
+        if(flags === 0 && message === null) message = readProtoFields(payload);
         else if(flags === 128) {
             const status = new TextDecoder().decode(payload).match(/(?:^|\r?\n)grpc-status:\s*(\d+)/i);
             if(!status || status[1] !== "0") throw new ScriptException("Harbor feed is unavailable");
@@ -804,9 +804,9 @@ function readHarborFeed(body) {
     }
     if(message === null) throw new ScriptException("Harbor feed is unavailable");
     return (message[1] ?? []).map(item => {
-        const fields = readHarborFields(item);
-        const attribution = readHarborFields(fields[1]?.[0] ?? new Uint8Array());
-        const link = readHarborFields(attribution[1]?.[0] ?? new Uint8Array());
+        const fields = readProtoFields(item);
+        const attribution = readProtoFields(fields[1]?.[0] ?? new Uint8Array());
+        const link = readProtoFields(attribution[1]?.[0] ?? new Uint8Array());
         const text = field => new TextDecoder().decode(link[field]?.[0] ?? new Uint8Array());
         return {url: text(4), title: text(1), image: text(3), comments: fields[2]?.[0] ?? 0};
     });
@@ -1338,7 +1338,7 @@ class YTSessionClient {
 		url = convertIfOtherUrl(url);
 		let urlFiltered = filterDetailUrl(url);
 		const videoId = extractVideoIDFromUrl(url);
-		let useLogin = useAuth || !!_settings?.authDetails;
+		let useLogin = useAuth ?? !!_settings?.authDetails;
 
 		if(IS_TESTING)
 			console.log("VideoID:", videoId);
@@ -1359,7 +1359,7 @@ class YTSessionClient {
 
 
 		//Request: Player data [0]
-		batch = getPlayerData(videoId, context.sts, useLogin, batch, potToUse);
+		batch = getPlayerData(videoId, context.sts, useLogin, batch, potToUse, false, options?.reloadPlaybackContext);
 
 		//Request: Initial data [1]
 		batch = getVideoDetailsInitialData(videoId, useLogin, batch); 
@@ -1425,6 +1425,8 @@ class YTSessionClient {
 		if (playerData.playabilityStatus?.status == "LOGIN_REQUIRED" || playerData.playabilityStatus?.status == "CONTENT_CHECK_REQUIRED") {
 			if(!!_settings?.allowLoginFallback && bridge.isLoggedIn()) {
 				context = this.clientConfigAuth;
+                if(!useLogin) potToUse = context.playerConfig.useVideoIdPot ?
+                    await tryGetPOTCustom(videoId, pot => pot, true) : await tryGetPOT(context.bgData, pot => pot);
 				bridge.toast("Using login fallback to resolve:\n" + playerData?.playabilityStatus?.reason);
 				let newPlayerData = getControversialPlayerData(videoId, context.sts, true, potToUse);
 				if ((newPlayerData.playabilityStatus?.status == "LOGIN_REQUIRED" || newPlayerData.playabilityStatus?.status == "CONTENT_CHECK_REQUIRED") &&
@@ -1445,8 +1447,10 @@ class YTSessionClient {
 
 		if(playerData.playabilityStatus?.status == "UNPLAYABLE" || playerData.playabilityStatus?.status == "CONTENT_CHECK_REQUIRED") {
 			const reason = (playerData?.playabilityStatus?.reason) ? ("\n" + playerData?.playabilityStatus?.reason) : "";
-			if(reason && reason.toLowerCase().indexOf("member-only content") && !useLogin && bridge.isLoggedIn() && !!_settings?.allowLoginFallback) {
-				//Login fallback for membership contentcontext = this.clientConfigAuth;
+			if(reason && !useLogin && bridge.isLoggedIn() && !!_settings?.allowLoginFallback) {
+				context = this.clientConfigAuth;
+                if(!useLogin) potToUse = context.playerConfig.useVideoIdPot ?
+                    await tryGetPOTCustom(videoId, pot => pot, true) : await tryGetPOT(context.bgData, pot => pot);
 				bridge.toast("Using login fallback to resolve:\n" + playerData?.playabilityStatus?.reason);
 				const newPlayerData = getControversialPlayerData(videoId, context.sts, true, potToUse);
 				if (newPlayerData.playabilityStatus?.status == "LOGIN_REQUIRED" || newPlayerData.playabilityStatus?.status == "UNPLAYABLE" || playerData.playabilityStatus?.status == "CONTENT_CHECK_REQUIRED")
@@ -2797,7 +2801,7 @@ function getControversialPlayerData(videoId, sts, useLogin = true, pot = undefin
 	
 	return getPlayerData(videoId, sts, useLogin, undefined, pot, true);
 }
-function getPlayerData(videoId, sts, useLogin = true, batch, pot = undefined, rco = false) {
+function getPlayerData(videoId, sts, useLogin = true, batch, pot = undefined, rco = false, reloadPlaybackContext = undefined) {
 	const context = getClientContext(useLogin);
 	const authHeaders = useLogin ? getAuthContextHeaders(true) : {};
 	authHeaders["Accept-Language"] = "en-US";
@@ -2828,6 +2832,7 @@ function getPlayerData(videoId, sts, useLogin = true, batch, pot = undefined, rc
 		} : undefined,
 		videoId: videoId
 	};
+	if(reloadPlaybackContext) body.playbackContext.reloadPlaybackContext = reloadPlaybackContext;
 	const bodyToUse = body; //overridePlayer ?? body;
 	if(overridePlayer) {
 		//bodyToUse.playbackContext.contentPlaybackContext.signatureTimestamp = overridePlayer.playbackContext.contentPlaybackContext.signatureTimestamp
@@ -9827,7 +9832,7 @@ async function extractUMP_VideoDescriptorAsync(initialPlayerData, jsUrl, clientC
 	if (!await refreshPot(false) && !await refreshPot(true))
 		throw new ScriptException("Could not mint a playback attestation token. Please retry.");
 
-	const source = new UMPSource({
+	const umpSource = new UMPSource({
 		name: "UMP " + ((bestVideo.height ?? 0) ? (bestVideo.height + "p") : "audio"),
 		url: abrStreamingUrl,
 		ustreamerConfig: ustreamerConfig,
@@ -9846,10 +9851,24 @@ async function extractUMP_VideoDescriptorAsync(initialPlayerData, jsUrl, clientC
 		poToken: potState.pot
 	});
 
-	if (!isLive)
-		source.getFallbackSource = () => getThumbnailVideoDescriptor(videoId, jsUrl, clientConfig, parentUrl, initialPlayerData);
+    umpSource.getReloadedSource = async context => {
+        let reloadPlaybackContext;
+        if(context) {
+            const bytes = Uint8Array.from(atob(context), value => value.charCodeAt(0));
+            const fields = readProtoFields(bytes);
+            const params = readProtoFields(fields[1]?.[0] ?? new Uint8Array());
+            const token = new TextDecoder().decode(params[1]?.[0] ?? new Uint8Array());
+            if(!token) throw new ScriptException("Invalid player reload context");
+            reloadPlaybackContext = {reloadPlaybackParams: {token}};
+        }
+        const details = await source.getContentDetails(parentUrl, usedLogin, false, true, {reloadPlaybackContext});
+        return details.video?.videoSources?.find(value => value instanceof UMPSource) ?? null;
+    };
 
-	return new VideoSourceDescriptor([source]);
+	if (!isLive)
+		umpSource.getFallbackSource = () => getThumbnailVideoDescriptor(videoId, jsUrl, clientConfig, parentUrl, initialPlayerData);
+
+	return new VideoSourceDescriptor([umpSource]);
 }
 
 function extractAdaptiveFormats_VideoDescriptor_WithPOT(adaptiveSources, jsUrl, contextData, prefix, pot) {
