@@ -8,7 +8,7 @@
 	"repositoryUrl": "https://gitlab.futo.org/videostreaming/plugins/youtube",
 	"scriptUrl": "./YoutubeScript.js",
 
-	"version": 376,
+	"version": 378,
 	"iconUrl": "./youtube.png",
 	"id": "35ae969a-a7db-11ed-afa1-0242ac120003",
 
@@ -28,6 +28,7 @@
 		"www.youtube.com",
 		"accounts.google.com",
 		"accounts.youtube.com",
+		"srv.harbor.social",
 		"youtu.be",
 		"www.youtu.be",
 		"m.youtu.be",
@@ -356,9 +357,16 @@
 			"default": "true"
 		},
 		{
+			"variable": "useHarborHomeFallback",
+			"name": "Use Harbor for Home fallback",
+			"description": "If YouTube Home is empty, show videos discussed on Harbor. Disable to use YouTube public feeds instead.",
+			"type": "Boolean",
+			"default": "true"
+		},
+		{
 			"variable": "fallback_home_trending",
-			"name": "Fallback to Trending if Home unavailable",
-			"description": "Will fallback to Trending if home is unavailable (eg. no login)",
+			"name": "Fallback if Home is unavailable",
+			"description": "Show an alternative feed if YouTube Home has no results",
 			"type": "Boolean",
 			"default": "true"
 		},
