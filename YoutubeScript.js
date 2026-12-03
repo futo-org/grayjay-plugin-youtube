@@ -847,7 +847,7 @@ function fetchHarborHomeRows() {
         if(!response.isOk) throw new ScriptException("Harbor feed failed [" + response.code + "]");
         return readHarborFeed(response.body);
     };
-    try { return uniqueHomeVideos(fetch(1)); }
+    try { return uniqueHomeVideos(fetch(3)); }
     catch(ex) {
         log("Harbor Top feed unavailable; trying recent discussions");
         return uniqueHomeVideos(fetch(2).sort((a, b) => b.comments - a.comments));

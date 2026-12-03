@@ -8,7 +8,7 @@
 	"repositoryUrl": "https://gitlab.futo.org/videostreaming/plugins/youtube",
 	"scriptUrl": "./YoutubeScript.js",
 
-	"version": 378,
+	"version": 379,
 	"iconUrl": "./youtube.png",
 	"id": "35ae969a-a7db-11ed-afa1-0242ac120002",
 
@@ -512,6 +512,13 @@
 
 
 	"changelog": {
+        "379": [
+            "Feature: Harbor Home fallback with feed sort 3 when YouTube Home is empty",
+            "Improvement: YouTube public category feeds as an additional Home fallback",
+            "Fix: Renew expired YouTube authentication and retry signed-in Home and browse requests on supported runtimes",
+            "Fix: Retry playback after authentication renewal and use matching playback tokens for login fallback",
+            "Fix: Recover native UMP playback using player reload context"
+        ],
         "375": [
             "Fix: Playback attestation in the desktop browser"
         ],
