@@ -747,7 +747,6 @@ source.getPolycentricTrending = () => getHarborHome();
 const HARBOR_HOME_URL = "https://srv.harbor.social/polycentric.v2.FeedsService/GetAttributedToFeed";
 let harborHomeCache = null;
 let harborHomeRetryAfter = 0;
-let youtubeCategoryHomeCache = null;
 const homeVideoMetadata = new Map();
 function readProtoFields(bytes) {
     const fields = {};
@@ -911,43 +910,13 @@ function getHarborHome() {
     }
     return new FallbackHomePager(harborHomeCache.rows);
 }
-function getYouTubeCategoryHome() {
-    if(!youtubeCategoryHomeCache || Date.now() >= youtubeCategoryHomeCache.expires) {
-        const categories = [];
-        for(const category of ["gaming", "music"]) {
-            const rows = [];
-            try {
-                const data = requestInitialData(URL_BASE + "/" + category, false, false);
-                const visit = value => {
-                    if(!value || typeof value !== "object") return;
-                    const card = value.videoCardRenderer ?? value.defaultPromoPanelRenderer;
-                    const id = card?.videoId ?? card?.navigationEndpoint?.watchEndpoint?.videoId;
-                    if(typeof id === "string" && /^[\w-]{11}$/.test(id)) rows.push({url: URL_BASE + "/watch?v=" + id});
-                    for(const child of Object.values(value)) visit(child);
-                };
-                visit(data);
-            } catch(ex) { log("YouTube category feed unavailable: " + category); }
-            categories.push(rows);
-        }
-        const rows = [];
-        for(let i = 0; i < Math.max(...categories.map(items => items.length)); i++)
-            for(const items of categories) if(items[i]) rows.push(items[i]);
-        youtubeCategoryHomeCache = {rows: uniqueHomeVideos(rows), expires: Date.now() + 10 * 60 * 1000};
-    }
-    return new FallbackHomePager(youtubeCategoryHomeCache.rows);
-}
-
-const URL_TRENDING_CHANNEL = "https://www.youtube.com/channel/UCYfdidRxbB8Qhf0Nx7ioOYw;";
+const URL_TRENDING_CHANNEL = "https://www.youtube.com/channel/UCYfdidRxbB8Qhf0Nx7ioOYw";
 	//"https://www.youtube.com/channel/UCF0pVplsI8R5kcAqgtoRqoA"; //Trending channel
-	//"https://www.youtube.com/channel/UCYfdidRxbB8Qhf0Nx7ioOYw;" //News channel
+	//"https://www.youtube.com/channel/UCYfdidRxbB8Qhf0Nx7ioOYw" //News channel
 source.getTrending = () => {
-    try {
-        const categories = getYouTubeCategoryHome();
-        if(categories.results.length) return categories;
-    } catch(ex) { log("YouTube category fallback unavailable"); }
 	const initialData = requestInitialData(URL_TRENDING_CHANNEL, false, false);
 	if(!initialData)
-	    throw new ScriptException("No channel data found for: " + url);
+	    throw new ScriptException("No channel data found for: " + URL_TRENDING_CHANNEL);
 
 	const errorAlerts = initialData?.alerts?.filter(x=>x.alertRenderer?.type == "ERROR") ?? [];
 	if(errorAlerts.length > 0){
@@ -1006,8 +975,8 @@ source.getTrending = () => {
 		log("Failed to get trending: " + ex);
 	}
 
-	const channel = extractChannel_PlatformChannel(initialData, "https://www.youtube.com/channel/UCF0pVplsI8R5kcAqgtoRqoA", {
-		id: "UCF0pVplsI8R5kcAqgtoRqoA"
+	const channel = extractChannel_PlatformChannel(initialData, URL_TRENDING_CHANNEL, {
+		id: "UCYfdidRxbB8Qhf0Nx7ioOYw"
 	});
 	const allowShorts = false;
 	const contextData = {

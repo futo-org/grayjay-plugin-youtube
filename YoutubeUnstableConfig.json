@@ -8,7 +8,7 @@
 	"repositoryUrl": "https://gitlab.futo.org/videostreaming/plugins/youtube",
 	"scriptUrl": "./YoutubeScript.js",
 
-	"version": 379,
+	"version": 380,
 	"iconUrl": "./youtube.png",
 	"id": "35ae969a-a7db-11ed-afa1-0242ac120003",
 
@@ -486,6 +486,9 @@
 	"primaryClaimFieldType": 1,
 
 	"changelog": {
+        "380": [
+            "Fix: Restore the previous YouTube news fallback in place of Gaming/Music; preserve Harbor Home and its setting"
+        ],
         "379": [
             "Feature: Harbor Home fallback with feed sort 3 when YouTube Home is empty",
             "Improvement: YouTube public category feeds as an additional Home fallback",
