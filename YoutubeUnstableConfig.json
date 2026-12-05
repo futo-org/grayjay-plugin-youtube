@@ -8,7 +8,7 @@
 	"repositoryUrl": "https://gitlab.futo.org/videostreaming/plugins/youtube",
 	"scriptUrl": "./YoutubeScript.js",
 
-	"version": 374,
+	"version": 380,
 	"iconUrl": "./youtube.png",
 	"id": "35ae969a-a7db-11ed-afa1-0242ac120003",
 
@@ -26,6 +26,9 @@
 		"youtube.com",
 		"m.youtube.com",
 		"www.youtube.com",
+		"accounts.google.com",
+		"accounts.youtube.com",
+		"srv.harbor.social",
 		"youtu.be",
 		"www.youtu.be",
 		"m.youtu.be",
@@ -354,9 +357,16 @@
 			"default": "true"
 		},
 		{
+			"variable": "useHarborHomeFallback",
+			"name": "Use Harbor for Home fallback",
+			"description": "If YouTube Home is empty, show videos discussed on Harbor. Disable to use YouTube public feeds instead.",
+			"type": "Boolean",
+			"default": "true"
+		},
+		{
 			"variable": "fallback_home_trending",
-			"name": "Fallback to Trending if Home unavailable",
-			"description": "Will fallback to Trending if home is unavailable (eg. no login)",
+			"name": "Fallback if Home is unavailable",
+			"description": "Show an alternative feed if YouTube Home has no results",
 			"type": "Boolean",
 			"default": "true"
 		},
@@ -421,6 +431,45 @@
 	},
 
 	"authentication": {
+		"cookieRefresh": {
+			".youtube.com": {
+				"identityCookies": [
+					"SID",
+					"SAPISID",
+					"__Secure-1PSID",
+					"__Secure-3PSID"
+				],
+				"cookies": [
+					"__Secure-1PSIDTS",
+					"__Secure-3PSIDTS",
+					"SIDCC",
+					"__Secure-1PSIDCC",
+					"__Secure-3PSIDCC"
+				]
+			},
+			".google.com": {
+				"identityCookies": [
+					"__Secure-3PSID"
+				],
+				"cookies": [
+					"SIDCC",
+					"__Secure-1PSIDCC",
+					"__Secure-3PSIDCC"
+				]
+			},
+			"accounts.google.com": {
+				"identityCookies": [
+					"__Host-3PLSID"
+				],
+				"cookies": [
+					"LSID",
+					"__Host-1PLSID",
+					"__Host-GAPS",
+					"ACCOUNT_CHOOSER",
+					"SMSV"
+				]
+			}
+		},
 		"userAgent": "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.6099.230 Mobile Safari/537.36",
 		"completionUrl": "https://m.youtube.com/youtubei/v1/guide?*",
 		"loginUrl": "https://accounts.google.com/ServiceLogin?service=youtube&uilel=3&passive=true&continue=https%3A%2F%2Fwww.youtube.com%2Fsignin%3Faction_handle_signin%3Dtrue%26app%3Ddesktop%26hl%3Den%26next%3Dhttps%253A%252F%252Fwww.youtube.com%252Fchannel_switcher&hl=en&ec=65620",
@@ -437,6 +486,19 @@
 	"primaryClaimFieldType": 1,
 
 	"changelog": {
+        "380": [
+            "Fix: Restore the previous YouTube news fallback in place of Gaming/Music; preserve Harbor Home and its setting"
+        ],
+        "379": [
+            "Feature: Harbor Home fallback with feed sort 3 when YouTube Home is empty",
+            "Improvement: YouTube public category feeds as an additional Home fallback",
+            "Fix: Renew expired YouTube authentication and retry signed-in Home and browse requests on supported runtimes",
+            "Fix: Retry playback after authentication renewal and use matching playback tokens for login fallback",
+            "Fix: Recover native UMP playback using player reload context"
+        ],
+        "375": [
+            "Fix: Playback attestation in the desktop browser"
+        ],
         "374": [
             "Feature: Fallback Thumbnail Sources"
         ],
