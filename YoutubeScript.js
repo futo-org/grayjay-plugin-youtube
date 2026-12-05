@@ -10723,9 +10723,13 @@ function extractShortLockupViewModel_Video(videoRenderer, contextData) {
 	if(!id)
 		return null;
 
+	const title = extractText_String(videoRenderer.overlayMetadata?.primaryText);
+	if(!title)
+		return null;
+
 		return new PlatformVideo({
 			id: new PlatformID(PLATFORM, id, config.id),
-			name: escapeUnicode(extractText_String(videoRenderer.overlayMetadata.primaryText.content)),
+			name: escapeUnicode(title),
 			thumbnails: extractThumbnail_Thumbnails(videoRenderer.thumbnail ?? videoRenderer.thumbnailViewModel?.thumbnailViewModel?.image),
 			author: author,
 			uploadDate: undefined,//parseInt(extractAgoText_Timestamp(videoRenderer.publishedTimeText.simpleText)),
