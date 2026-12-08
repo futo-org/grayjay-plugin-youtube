@@ -1095,7 +1095,7 @@ source.searchChannelContents = function(channelUrl, query, type, order, filters)
 		console.log("Tabs", tabs);
 	}
 
-	const tab = tabs.find(x=>x.title == "Search");
+	const tab = tabs.find(x=>x.url?.split(/[?#]/)[0].endsWith("/search") || x.title == "Search");
 
 	if(tab)
 		return new RichGridPager(tab, {}, USE_MOBILE_PAGES, true);
@@ -10194,6 +10194,7 @@ function extractSingleColumnBrowseResultsRenderer_Tabs(renderer, contextData) {
 		if(tabResult) {
 			tabResult.isDefault = !!isDefault;
 			tabResult.title = title;
+			tabResult.url = tabRenderer.endpoint?.commandMetadata?.webCommandMetadata?.url;
 			tabs.push(tabResult);
 		}
 	}
@@ -10241,6 +10242,7 @@ function extractTwoColumnBrowseResultsRenderer_Tabs(renderer, contextData) {
 		if(tabResult) {
 			tabResult.isDefault = !!isDefault;
 			tabResult.title = title;
+			tabResult.url = tabRenderer.endpoint?.commandMetadata?.webCommandMetadata?.url;
 			tabs.push(tabResult);
 		}
 	}
