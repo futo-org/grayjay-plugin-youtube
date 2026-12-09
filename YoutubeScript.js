@@ -12275,15 +12275,18 @@ function getVirtualizedPlayer(jsUrl, playerjs, extractFunctions, noDecrypts, cod
 			"/*\n")
 		.replace("})(_yt_player)", extraction + "}).call(this, _yt_player)");
 
+	const playerWindow = currentJSDOM.window;
 	const playerScope = new Function("return (function(){\n\t" + 
 		"let playerScope = {}\n" +
 		playerJsToUse + "\n" +
 		"return playerScope;" +
-	"}).call(this)").call(currentJSDOM.window);
+	"}).call(this)").call(playerWindow);
 
 
 	if(!noDecrypts) {
-		if(typeof playerScope[nDecryptDescriptor?.name] !== "function")
+		const nDecryptFunction = playerScope[nDecryptDescriptor?.name];
+		const sigDecryptFunction = playerScope[sigDecryptDescriptor?.name];
+		if(typeof nDecryptFunction !== "function")
 			throw new ScriptException("N decryptor function [" + nDecryptDescriptor?.name + "] is not available [" + getJsUrlHash(jsUrl) + "]");
 
 		playerScope.decryptSig = function(sig) {
@@ -12304,7 +12307,7 @@ function getVirtualizedPlayer(jsUrl, playerjs, extractFunctions, noDecrypts, cod
 				}
 				if(IS_TESTING)
 					console.log("decryptSig", sig);
-				return playerScope[sigDecryptDescriptor.name](...paras);
+				return Reflect.apply(sigDecryptFunction, playerWindow, paras);
 			} catch(ex) {
 				log("decryptSig fallback to passthrough: " + ex);
 				return sig;
@@ -12322,7 +12325,7 @@ function getVirtualizedPlayer(jsUrl, playerjs, extractFunctions, noDecrypts, cod
 			}
 			if(IS_TESTING)
 				console.log("decryptN", nParam);
-			return playerScope[nDecryptDescriptor.name](...paras);
+			return Reflect.apply(nDecryptFunction, playerWindow, paras);
 		}
 	}
 
