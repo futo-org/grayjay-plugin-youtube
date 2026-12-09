@@ -11489,7 +11489,7 @@ function extractHumanNumber_Integer(str) {
 
 	const value = parseFloat(match[1].replaceAll(",",""));
 	
-	switch(match[2]) {
+	switch(match[2].toUpperCase()) {
 		case "T":
 			return parseInt(1000000000000 * value);
 		case "B":
