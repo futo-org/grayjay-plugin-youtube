@@ -3976,7 +3976,7 @@ source.peekChannelContents = function(url, type, allowChannelFetch) {
 			    new Thumbnail(thumbnail?.attributes["url"], 1)
 			]),
 			author: author,
-			uploadDate: parseInt(new Date(entry.children.find(x=>x.name == "updated").value).getTime() / 1000),
+			uploadDate: parseInt(new Date(entry.children.find(x=>x.name == "published").value).getTime() / 1000),
 			duration: 0,
 			viewCount: (statistics) ? (parseInt(statistics.attributes["views"]) ?? 0) : 0,
 			url: entry.children.find(x=>x.name == "link").attributes["href"],
