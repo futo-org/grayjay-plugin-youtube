@@ -3273,6 +3273,19 @@ function extractVideoDetailsInitialData_SingleColumn_Metadata(initialData, known
 		});
 	}
 
+	try {
+		if(!video.datetime || video.datetime <= 0) {
+			const header = initialData.engagementPanels
+				?.flatMap(x=>x.engagementPanelSectionListRenderer?.content?.structuredDescriptionContentRenderer?.items ?? [])
+				.find(x=>x.videoDescriptionHeaderRenderer)?.videoDescriptionHeaderRenderer;
+			const date = extractDate_Timestamp(extractText_String(header?.publishDate));
+			if(date > 0)
+				video.datetime = date;
+		}
+	} catch(ex) {
+		//Just don't want it to cause issues for now.
+	}
+
 	return video;
 }
 function getVideoDetailsHtml(url, useLogin) {
@@ -3969,6 +3982,23 @@ source.peekChannelContents = function(url, type, allowChannelFetch) {
 		if(!statistics && community)
 			statistics = findTag(community, "media:statistics");
 
+		let videoUrl = entry.children.find(x=>x.name == "link").attributes["href"];
+		if(videoUrl.indexOf("/shorts/"))
+			continue;
+
+		let dateToUse = 0;
+		try {
+			dateToUse = parseInt(new Date(entry.children.find(x=>x.name == "published").value).getTime() / 1000);
+		}
+		catch(ex) {
+			//Just dont cause issues.
+		}
+		
+		//Old fallback
+		if(!dateToUse || dateToUse <= 0)
+			dateToUse = parseInt(new Date(entry.children.find(x=>x.name == "updated").value).getTime() / 1000);
+		
+
         videos.push(new PlatformVideo({
 			id: new PlatformID(PLATFORM, entry.children.find(x=>x.name == 'yt:videoid').value, config.id),
 			name: escapeUnicode(group.children.find(x=>x.name == 'media:title').value),
@@ -3976,10 +4006,10 @@ source.peekChannelContents = function(url, type, allowChannelFetch) {
 			    new Thumbnail(thumbnail?.attributes["url"], 1)
 			]),
 			author: author,
-			uploadDate: parseInt(new Date(entry.children.find(x=>x.name == "updated").value).getTime() / 1000),
+			uploadDate: dateToUse,
 			duration: 0,
 			viewCount: (statistics) ? (parseInt(statistics.attributes["views"]) ?? 0) : 0,
-			url: entry.children.find(x=>x.name == "link").attributes["href"],
+			url: videoUrl,
 			isLive: false
 		}));
     }

@@ -8,7 +8,7 @@
 	"repositoryUrl": "https://gitlab.futo.org/videostreaming/plugins/youtube",
 	"scriptUrl": "./YoutubeScript.js",
 
-	"version": 383,
+	"version": 384,
 	"iconUrl": "./youtube.png",
 	"id": "35ae969a-a7db-11ed-afa1-0242ac120002",
 
@@ -512,6 +512,11 @@
 
 
 	"changelog": {
+        "384": [
+            "Improvement: Peek channel now filters shorts out by default",
+			"Fix: Alternative date location for logged in users on video details",
+			"Fix: Peek channel fix where some dates might be wrong"
+        ],
         "383": [
             "Fix: Prevent video playback errors when different YouTube player versions are loaded"
         ],
