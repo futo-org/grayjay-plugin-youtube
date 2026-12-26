@@ -7747,7 +7747,8 @@ function getAuthContextHeaders(useMobile = false, contentType = null) {
 		"Accept-Language": "en-US",
 		"x-goog-authuser": "0",
 		"x-goog-pageid": clientContext.DELEGATED_SESSION_ID,
-		"x-origin": useMobile ? URL_BASE_M : URL_BASE,
+		//The authorization header is captured on the mobile site at login, and is only valid for that origin
+		"x-origin": URL_BASE_M,
 		"x-youtube-client-name": useMobile ? "2" : "1",
 		"User-Agent": useMobile ? USER_AGENT_TABLET : USER_AGENT_WINDOWS 
 	};
