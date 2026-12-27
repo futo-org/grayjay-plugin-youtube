@@ -186,6 +186,40 @@
 			"default": "false"
 		},
 		{
+			"variable": "shortsHeader",
+			"name": "Shorts Visibility",
+			"description": "Enable where Shorts are visible",
+			"type": "Header"
+		},
+		{
+			"variable": "showShortsHome",
+			"name": "Home",
+			"description": "Show Shorts in home tab",
+			"type": "Boolean",
+			"default": "true"
+		},
+		{
+			"variable": "showShortsSubscriptions",
+			"name": "Subscriptions",
+			"description": "Show Shorts in subscriptions tab",
+			"type": "Boolean",
+			"default": "true"
+		},
+		{
+			"variable": "showShortsSearch",
+			"name": "Search",
+			"description": "Show Shorts in search results",
+			"type": "Boolean",
+			"default": "true"
+		},
+		{
+			"variable": "showShortsFeed",
+			"name": "Shorts",
+			"description": "Show Shorts in shorts tab",
+			"type": "Boolean",
+			"default": "true"
+		},
+		{
 			"variable": "youtubeDislikerHeader",
 			"name": "Return Youtube Dislike",
 			"description": "This is a third-party database of video dislikes that combines historic data, crowd-sourced data, and estimations, and may not be accurate.\n\n(Using https://returnyoutubedislike.com)",

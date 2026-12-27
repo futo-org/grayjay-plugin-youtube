@@ -53,6 +53,8 @@ const URL_YOUTUBE_SPONSORBLOCK = "https://sponsor.ajay.app/api/skipSegments?vide
 const URL_YOUTUBE_DEARROW = "https://sponsor.ajay.app/api/branding?videoID=";
 
 const URL_YOUTUBE_RSS = "https://www.youtube.com/feeds/videos.xml?channel_id=";
+//Playlist with only the shorts of a channel, followed by the channel id without UC
+const URL_YOUTUBE_RSS_SHORTS = "https://www.youtube.com/feeds/videos.xml?playlist_id=UUSH";
 
 //Newest to oldest
 const CIPHER_TEST_HASHES = ["99f55c01", "4eecba16", "4e51e895", "3510b6ff", "5d93cfdb", "3062cec8", "bce13099", "e237d4c5", "87644c66", "bcd893b3", "6956a038", "17ad44a3", "29a37ef6", "81567a87", "475ca5fd", "093288cd", "b7ed0796", "20830619", "4fcd6e4a", "c8dbda2a", "7795af42", "d50f54ef", "e7567ecf", "3bb1f723", "3400486c", "b22ef6e7", "a960a0cb", "178de1f2", "4eae42b1", "f98908d1", "0e6aaa83", "d0936ad4", "8e83803a", "30857836", "4cc5d082", "f2f137c6", "1dda5629", "23604418", "71547d26", "b7910ca8"];
@@ -686,9 +688,10 @@ source.getHome = (initialDataOverride, customHtml) => withAuthenticationRenewal(
 	if(bridge.isLoggedIn() && isSignedOutResponse(initialData))
 		throw new ScriptLoginRequiredException("YouTube Home is signed out");
 
+	const contextData = getShortsContextData("showShortsHome");
 	let tabs = [];
 	try {
-		tabs = extractPage_Tabs(initialData);
+		tabs = extractPage_Tabs(initialData, contextData);
 	}
 	catch(ex) {
 		log("Failed to extract tabs");
@@ -701,7 +704,7 @@ source.getHome = (initialDataOverride, customHtml) => withAuthenticationRenewal(
 	}
     if(tabs[0].videos.length > 0) {
 		try {
-			let pager = new RichGridPager(tabs[0], {}, USE_MOBILE_PAGES, true);
+			let pager = new RichGridPager(tabs[0], contextData, USE_MOBILE_PAGES, true);
 			
 			if(initialDataOverride && initialDataOverride.responseContext)
 				pager.hasMore = false;
@@ -1070,7 +1073,7 @@ source.search = function(query, type, order, filters) {
 		console.log("Search Param:", param);
 
 	const data = requestSearch(query, false, param);
-	const searchResults = extractSearch_SearchResults(data);
+	const searchResults = extractSearch_SearchResults(data, getShortsContextData("showShortsSearch"));
 
 	if(searchResults.videos)
 		return new SearchItemSectionVideoPager(searchResults);
@@ -3928,10 +3931,11 @@ source.getChannelPlaylists = (url) => {
 }
 
 source.getPeekChannelTypes = () => {
-	return [Type.Feed.Videos, Type.Feed.Mixed];
+	return Type.Feed.Shorts ? [Type.Feed.Videos, Type.Feed.Mixed, Type.Feed.Shorts] : [Type.Feed.Videos, Type.Feed.Mixed];
 }
 source.peekChannelContents = function(url, type, allowChannelFetch) {
-    if(type != Type.Feed.Mixed && type != Type.Feed.Videos)
+    const isShorts = !!type && type == Type.Feed.Shorts;
+    if(type != Type.Feed.Mixed && type != Type.Feed.Videos && !isShorts)
         return [];
 
 	if(allowChannelFetch && !REGEX_VIDEO_CHANNEL_URL.test(url)) {
@@ -3945,10 +3949,13 @@ source.peekChannelContents = function(url, type, allowChannelFetch) {
     const id = removeQuery(match[2]);
     if(!id)
         return {};
-    const rssUrl = URL_YOUTUBE_RSS + id;
+    const rssUrl = isShorts ? URL_YOUTUBE_RSS_SHORTS + id.replace(/^UC/, "") : URL_YOUTUBE_RSS + id;
 
     const xmlResp = http.GET(rssUrl, {});
 
+    //Channels without shorts don't have the shorts playlist
+    if(isShorts && xmlResp.code == 404)
+        return [];
     if(!xmlResp.isOk)
         return null;
 
@@ -3983,8 +3990,15 @@ source.peekChannelContents = function(url, type, allowChannelFetch) {
 			statistics = findTag(community, "media:statistics");
 
 		let videoUrl = entry.children.find(x=>x.name == "link").attributes["href"];
-		if(videoUrl.indexOf("/shorts/"))
+		if(videoUrl.includes("/shorts/") != isShorts)
 			continue;
+
+		const videoId = entry.children.find(x=>x.name == 'yt:videoid').value;
+		const thumbnails = [new Thumbnail(thumbnail?.attributes["url"], 1)];
+		if(isShorts) {
+			videoUrl = URL_BASE + "/watch?v=" + videoId;
+			thumbnails.push(new Thumbnail("https://i.ytimg.com/vi/" + videoId + "/oardefault.jpg", 2));
+		}
 
 		let dateToUse = 0;
 		try {
@@ -4000,11 +4014,9 @@ source.peekChannelContents = function(url, type, allowChannelFetch) {
 		
 
         videos.push(new PlatformVideo({
-			id: new PlatformID(PLATFORM, entry.children.find(x=>x.name == 'yt:videoid').value, config.id),
+			id: new PlatformID(PLATFORM, videoId, config.id),
 			name: escapeUnicode(group.children.find(x=>x.name == 'media:title').value),
-			thumbnails: new Thumbnails([
-			    new Thumbnail(thumbnail?.attributes["url"], 1)
-			]),
+			thumbnails: new Thumbnails(thumbnails),
 			author: author,
 			uploadDate: dateToUse,
 			duration: 0,
@@ -7310,7 +7322,18 @@ function getShortsFeed(useAuth) {
 
 	return new ShortsVideoPager((video) ? [video] : [], sequenceContinuation, context, useAuth);
 }
-source.getShorts = function(){
+//Shorts that YouTube would show after the given one
+function getRelatedShorts(url, useAuth) {
+	const id = extractVideoIDFromUrl(url);
+	const sequenceParams = encodeURIComponent(btoa("\x0A\x0B" + id + "\x2A\x02\x18\x05\x50\x19\x68\x00"));
+	return new ShortsVideoPager([], sequenceParams, getClientContext(useAuth), useAuth);
+}
+//The url of a Short is optional
+source.getShorts = function(url){
+	if(url)
+		return getRelatedShorts(url, bridge.isLoggedIn());
+	if(_settings?.showShortsFeed === false)
+		return new VideoPager([], false);
 	if(!bridge.isLoggedIn())
 		return getShortsFeed(false);
 	else
@@ -7678,7 +7701,7 @@ class SearchItemSectionVideoPager extends VideoPager {
 				const fakeSectionList = {
 					contents: continueItems
 				};
-				const newItemSection = extractSectionListRenderer_Sections(fakeSectionList, this.context);
+				const newItemSection = extractSectionListRenderer_Sections(fakeSectionList, Object.assign({}, this.context, getShortsContextData("showShortsSearch")));
 				if(newItemSection.videos)
 					return new SearchItemSectionVideoPager(newItemSection);
 			}
@@ -7747,7 +7770,8 @@ function getAuthContextHeaders(useMobile = false, contentType = null) {
 		"Accept-Language": "en-US",
 		"x-goog-authuser": "0",
 		"x-goog-pageid": clientContext.DELEGATED_SESSION_ID,
-		"x-origin": useMobile ? URL_BASE_M : URL_BASE,
+		//The authorization header is captured on the mobile site at login, and is only valid for that origin
+		"x-origin": URL_BASE_M,
 		"x-youtube-client-name": useMobile ? "2" : "1",
 		"User-Agent": useMobile ? USER_AGENT_TABLET : USER_AGENT_WINDOWS 
 	};
@@ -10292,6 +10316,8 @@ function extractRichGridRenderer_Shelves(richGridRenderer, contextData) {
 		switchKey(content, {
 			richSectionRenderer(renderer) {
 				shelves.push(extractRichSectionRenderer_Shelf(renderer, contextData));
+				if(contextData?.includeShelfShorts)
+					videos.push(...extractShelf_Shorts(renderer.content, contextData));
 			},
 			richItemRenderer(renderer) {
 				videos.push(extractRichItemRenderer_Video(renderer, contextData));
@@ -10458,6 +10484,8 @@ function extractItemSectionRenderer_Shelves(itemSectionRenderer, contextData) {
 				const video = switchKeyVideo(item, contextData);
 				if(video)
 					videos.push(video);
+				else if(contextData?.includeShelfShorts)
+					videos.push(...extractShelf_Shorts(item, contextData));
 			}
 		});
 		
@@ -10583,6 +10611,19 @@ function extractContinuationItemViewModel_Continuation(continuationItemViewModel
 		url: null,
 		token: continuationItemViewModel?.continuationCommand?.innertubeCommand?.continuationCommand?.token
 	};
+}
+//Shorts in shelves don't mention their channel, apps that don't tell Shorts apart (Android, older desktop) would show them as videos without one
+function getShortsContextData(setting) {
+	const supported = bridge.buildPlatform == "desktop" && !!Type.Feed.Shorts;
+	return supported && _settings?.[setting] !== false ? { allowShorts: true, allowNoAuthor: true, includeShelfShorts: true } : {};
+}
+//The type of shelf that holds shorts differs between pages, so any with a list of items is accepted
+function extractShelf_Shorts(shelf, contextData) {
+	const renderer = shelf ? Object.values(shelf)[0] : null;
+	const items = renderer?.contents ?? renderer?.items;
+	if(!Array.isArray(items))
+		return [];
+	return switchKeyVideos(items.map(x=>x?.richItemRenderer?.content ?? x).filter(x=>x?.shortsLockupViewModel), contextData);
 }
 function extractRichSectionRenderer_Shelf(sectionRenderer, contextData) {
 	const content = sectionRenderer.content;
@@ -11021,6 +11062,9 @@ function extractShortLockupViewModel_Video(videoRenderer, contextData) {
 	if(!title)
 		return null;
 
+	//Either "14 million views", or "14M views · 2y ago"
+	const viewsAndAge = extractText_String(videoRenderer.overlayMetadata.secondRow?.metadataParts?.[0]?.text);
+
 		return new PlatformVideo({
 			id: new PlatformID(PLATFORM, id, config.id),
 			name: escapeUnicode(title),
@@ -11028,7 +11072,7 @@ function extractShortLockupViewModel_Video(videoRenderer, contextData) {
 			author: author,
 			uploadDate: undefined,//parseInt(extractAgoText_Timestamp(videoRenderer.publishedTimeText.simpleText)),
 			duration: 0, //extractHumanTime_Seconds(videoRenderer.lengthText.simpleText),
-			viewCount: extractFirstNumber_Integer(extractText_String(videoRenderer.overlayMetadata.secondaryText)),
+			viewCount: viewsAndAge ? extractHumanNumber_Integer(viewsAndAge) : extractFirstNumber_Integer(extractText_String(videoRenderer.overlayMetadata.secondaryText)),
 			url: URL_BASE + "/watch?v=" + id,
 			isLive: false,
 			extractType: "Video",
